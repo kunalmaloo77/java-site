@@ -1,26 +1,242 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/*
+ * Soft, low-contrast palette in both schemes: light-dark(<light>, <dark>). Tailwind's stock
+ * zinc/emerald/amber/... shades are redefined (muted, and mirrored for light mode) so every
+ * component follows the active color-scheme from this one place. Light mode uses warm off-white
+ * surfaces and softened text rather than pure white and black.
+ */
+@theme {
+  --color-surface: light-dark(#f2f1ed, #1a1d22);
+  --color-panel: light-dark(#faf9f6, #1f2329);
+  --color-panel-2: light-dark(#ebeae5, #262a31);
+  --color-line: light-dark(#dcdad3, #30353d);
+  --color-accent: light-dark(#4e8a6e, #76ae93); /* sage (Spring) */
+  --color-java: light-dark(#94712f, #c6a565); /* muted gold (Java) */
+
+  --color-white: light-dark(#262a30, #e3e5e9);
+  --color-black: light-dark(#111317, #111317);
+  --color-zinc-100: light-dark(#2c3036, #d9dce1);
+  --color-zinc-200: light-dark(#3b4047, #c9ccd2);
+  --color-zinc-300: light-dark(#4a4f57, #b4b8bf);
+  --color-zinc-400: light-dark(#5f646d, #979ca5);
+  --color-zinc-500: light-dark(#787d86, #7c818b);
+  --color-zinc-600: light-dark(#999da5, #626770);
+  --color-zinc-700: light-dark(#bfc1c6, #4a4f57);
+  --color-zinc-800: light-dark(#dfddd7, #33373e);
+  --color-zinc-950: light-dark(#faf9f6, #1a1d22);
+
+  --color-emerald-50: light-dark(#1d3a2c, #eef5f1);
+  --color-emerald-100: light-dark(#26493a, #d5e8de);
+  --color-emerald-200: light-dark(#2f5a47, #b5d6c5);
+  --color-emerald-300: light-dark(#3b6f57, #93c2aa);
+  --color-emerald-400: light-dark(#4e8a6e, #76ae93);
+  --color-emerald-500: light-dark(#5a9479, #5f9a7f);
+
+  --color-amber-100: light-dark(#4f3b1b, #efe3cc);
+  --color-amber-200: light-dark(#614923, #e2cfa9);
+  --color-amber-300: light-dark(#78592a, #d4b983);
+  --color-amber-400: light-dark(#94712f, #c6a565);
+  --color-amber-500: light-dark(#a37d3a, #b48f4e);
+
+  --color-red-50: light-dark(#4a2020, #f6e9e9);
+  --color-red-200: light-dark(#743131, #e6bcbc);
+  --color-red-300: light-dark(#924242, #d99a9a);
+  --color-red-400: light-dark(#a24f4f, #c97f7f);
+  --color-red-500: light-dark(#b05b5b, #b86a6a);
+
+  --color-sky-300: light-dark(#3b6386, #9dbbd6);
+  --color-sky-400: light-dark(#466f94, #84a7c7);
+  --color-sky-500: light-dark(#557ea3, #6f93b5);
+  --color-fuchsia-300: light-dark(#774c89, #c3a6cf);
+  --color-fuchsia-400: light-dark(#835796, #b08fbf);
+  --color-orange-300: light-dark(#94592f, #d3a584);
+  --color-code: light-dark(#f5f4f0, #1c1f25);
+  --color-yellow-200: light-dark(#735e1d, #ddd0a3);
+}
+
+:root {
+  /* Follow the OS by default; the top-bar toggle pins a scheme via <meta name="color-scheme">. */
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
   }
 }
 
+/* Theme toggle: both options are in the markup; CSS shows the one for the rendered scheme. */
+.scheme-light-only {
+  display: none;
+}
+.scheme-dark-only {
+  display: contents;
+}
+@media (prefers-color-scheme: light) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="dark"])) {
+    & .scheme-light-only {
+      display: contents;
+    }
+    & .scheme-dark-only {
+      display: none;
+    }
+  }
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  & .scheme-light-only {
+    display: contents;
+  }
+  & .scheme-dark-only {
+    display: none;
+  }
+}
+
+html {
+  background: var(--color-surface);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-surface);
+  color: var(--color-zinc-200);
+}
+
+/* Phones: 16px form text so iOS Safari doesn't zoom the page when a field gets focus. */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+}
+
+/* ── Native <dialog> (modal) ───────────────────────────────────────────── */
+dialog:modal {
+  overscroll-behavior: contain; /* scroll in the dialog never chains to the page */
+}
+dialog::backdrop {
+  background: rgb(10 12 15 / 0.55);
+  backdrop-filter: blur(2px);
+  overflow: hidden; /* ::backdrop isn't a scroll container by default */
+  overscroll-behavior: contain;
+}
+
+/* ── Tabs: indicator is a border on a pseudo-element (survives forced colors, not color-only) ── */
+[role="tab"] {
+  position: relative;
+}
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem 0;
+  border-block-end: 2px solid var(--color-accent);
+}
+
+/* ── Copy-button feedback bubble: shown with opacity so the live region stays in the a11y tree ── */
+.copy-tip {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.copy-tip:not(:empty) {
+  opacity: 1;
+}
+
+/* ── Markdown prose (concept walkthroughs, model answers) ─────────────── */
+.prose-dev {
+  line-height: 1.75;
+  color: var(--color-zinc-300);
+}
+.prose-dev > * + * {
+  margin-top: 0.9em;
+}
+.prose-dev h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--color-white);
+  margin-top: 2rem;
+  scroll-margin-top: 6rem;
+}
+.prose-dev h3 {
+  font-weight: 600;
+  color: var(--color-zinc-100);
+  margin-top: 1.4rem;
+}
+.prose-dev strong {
+  color: var(--color-zinc-100);
+  font-weight: 600;
+}
+.prose-dev a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-dev ul,
+.prose-dev ol {
+  padding-left: 1.25rem;
+}
+.prose-dev ul {
+  list-style: disc;
+}
+.prose-dev ol {
+  list-style: decimal;
+}
+.prose-dev li + li {
+  margin-top: 0.35em;
+}
+.prose-dev li::marker {
+  color: var(--color-zinc-600);
+}
+.prose-dev :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--color-panel-2);
+  border: 1px solid var(--color-line);
+  border-radius: 0.3rem;
+  padding: 0.1em 0.35em;
+  color: var(--color-amber-300);
+}
+.prose-dev blockquote {
+  border-left: 3px solid var(--color-java);
+  background: color-mix(in oklab, var(--color-java) 8%, transparent);
+  padding: 0.6rem 1rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: var(--color-zinc-200);
+}
+.prose-dev table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  display: block;
+  overflow-x: auto;
+}
+.prose-dev th,
+.prose-dev td {
+  border: 1px solid var(--color-line);
+  padding: 0.45rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+.prose-dev th {
+  background: var(--color-panel-2);
+  color: var(--color-zinc-100);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
