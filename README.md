@@ -71,6 +71,20 @@ neon init -y --agent claude-code --org-id <org-id> --project-id <project-id>   #
    `sin1` for Singapore).
 3. Deploy. After re-seeding a live database, call `POST /api/revalidate` (with `x-admin-pin` if set).
 
+## Install on your phone
+
+The app is an installable PWA, so it needs no app store. Installing requires HTTPS, so deploy it first.
+
+1. Open the deployed URL on the phone. Android (Chrome): menu → **Add to Home screen** / **Install app**.
+   iPhone (Safari): Share → **Add to Home Screen**.
+2. Open the installed app, tap the sync icon and switch to the profile key from your laptop.
+
+Pages and diagrams work offline; the mock interview and adding questions need a connection. The offline
+worker exists only in production builds (`npm run build` generates `public/sw.js`).
+
+Progress syncs as one document and the newer copy wins, so if you study offline on one device while
+changing progress on another, one set of changes is lost.
+
 ## How the low-latency data path works
 
 ```

@@ -158,6 +158,15 @@ export function ProgressProvider({
     return () => document.removeEventListener("visibilitychange", onHide);
   }, [flush]);
 
+  // Back online: reconcile again, which pushes anything saved while offline.
+  useEffect(() => {
+    const onOnline = () => {
+      if (latest.current.userKey) void load(latest.current.userKey);
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [load]);
+
   /** Optimistic update: state + localStorage immediately, network in the background. */
   const update = useCallback(
     (fn: (p: ProgressState) => ProgressState) => {

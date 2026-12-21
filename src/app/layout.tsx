@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ProgressProvider } from "@/components/progress-provider";
+import { ServiceWorker } from "@/components/service-worker";
 import { Sidebar } from "@/components/sidebar";
 import { TopNav } from "@/components/top-nav";
 import { getModuleSummaries, getQuestionIds } from "@/lib/data";
@@ -48,6 +49,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </main>
           </div>
         </ProgressProvider>
+        <ServiceWorker />
       </body>
     </html>
   );
