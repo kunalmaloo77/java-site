@@ -11,18 +11,25 @@ export const module5: SeedModule = {
   conceptMarkdown: `Spring Security 7 (which ships with Spring Boot 4) is a **chain of servlet filters** in front of the DispatcherServlet. Each request goes through the filters. One of them authenticates the caller (here, by validating a JWT), and later ones authorize the request against URL rules and method annotations.
 
 \`\`\`diagram
-Stateless JWT flow
-
-  POST /api/auth/login {email, password}
-     └─► AuthenticationManager ─► DaoAuthenticationProvider
-              └─► UserDetailsService (load user) + BCryptPasswordEncoder.matches()
-     ◄── 200 { accessToken (15 min, signed), refreshToken (7 days, stored server-side) }
-
-  GET /api/shows/42/seats   Authorization: Bearer eyJhbGciOi...
-     └─► SecurityFilterChain
-           ├─ BearerTokenAuthenticationFilter  → verify signature + exp → JwtAuthenticationToken
-           ├─ AuthorizationFilter              → URL rules (hasRole ...)
-           └─► Controller  → @PreAuthorize("@theaterAccess.canManage(#theaterId)")
+---
+title: Stateless JWT flow
+---
+sequenceDiagram
+  participant C as Client
+  participant F as SecurityFilterChain
+  participant M as AuthenticationManager
+  participant API as Controller
+  Note over C,M: Log in
+  C->>M: POST /api/auth/login {email, password}
+  M->>M: DaoAuthenticationProvider loads the user, BCrypt matches()
+  M-->>C: 200 accessToken (15 min, signed) + refreshToken (7 days, stored server-side)
+  Note over C,API: Call the API
+  C->>F: GET /api/shows/42/seats with Bearer token
+  F->>F: BearerTokenAuthenticationFilter verifies signature and exp
+  F->>F: AuthorizationFilter applies URL rules (hasRole)
+  F->>API: JwtAuthenticationToken
+  API->>API: @PreAuthorize("@theaterAccess.canManage(#theaterId)")
+  API-->>C: response
 \`\`\`
 
 ## Stateless JWT authentication

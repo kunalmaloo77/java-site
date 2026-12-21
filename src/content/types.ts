@@ -33,7 +33,7 @@ export type SeedModule = {
   orderIndex: number;
   title: string;
   summary: string;
-  /** Markdown. Every "## " heading becomes a trackable sub-topic. ```diagram fences render as collapsible diagrams. */
+  /** Markdown. Every "## " heading becomes a trackable sub-topic. ```diagram fences hold Mermaid source and render as collapsible diagrams. */
   conceptMarkdown: string;
   javaCodeSnippet: string;
   fileName: string;

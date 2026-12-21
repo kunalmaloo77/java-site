@@ -11,23 +11,22 @@ export const module6: SeedModule = {
   conceptMarkdown: `The booking request should do **only what must be consistent right now**: flip seats to BOOKED and record the booking. Everything else (email, QR ticket, loyalty points, analytics) can happen a moment later, in the background, with retries.
 
 \`\`\`diagram
-Event-driven checkout
-
-  Payment gateway ──webhook──► /api/payments/webhook
-                                   │  (verify signature, dedupe by event id)
-                                   ▼
-                         BookingService.confirm()  @Transactional
-                           ├─ UPDATE show_seats → BOOKED
-                           ├─ INSERT booking
-                           └─ INSERT outbox_event(BookingConfirmed)   ← same transaction
-                                   │ commit
-            ┌──────────────────────┼─────────────────────────┐
-            ▼                      ▼                         ▼
-  @TransactionalEventListener  Outbox relay ─► Kafka topic "booking-events"
-  (AFTER_COMMIT, @Async)                          │
-     └─ send email + QR                ┌──────────┴──────────┐
-                                       ▼                     ▼
-                              notification-service    analytics-service
+---
+title: Event-driven checkout
+---
+flowchart TD
+  gw[Payment gateway] -->|webhook| hook["/api/payments/webhook<br/>verify signature, dedupe by event id"]
+  hook --> tx
+  subgraph tx ["BookingService.confirm() — one @Transactional"]
+    direction TB
+    u[UPDATE show_seats to BOOKED] --> b[INSERT booking] --> o["INSERT outbox_event<br/>BookingConfirmed"]
+  end
+  tx -->|after commit| listener["@TransactionalEventListener<br/>AFTER_COMMIT, @Async"]
+  tx -->|after commit| relay[Outbox relay]
+  listener --> mail[send email + QR]
+  relay --> kafka[["Kafka topic booking-events"]]
+  kafka --> notify[notification-service]
+  kafka --> stats[analytics-service]
 \`\`\`
 
 ## Spring application events

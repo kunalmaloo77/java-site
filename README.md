@@ -134,7 +134,7 @@ can read and change that progress, so choose something hard to guess.
 All curriculum content lives in `src/content/` as typed TypeScript:
 
 - `module-1-core-java.ts` … `module-7-production.ts`: concept markdown (`## ` headings become trackable
-  sub-topics, `` ```diagram `` fences become collapsible diagrams), project code, quiz, resources
+  sub-topics, `` ```diagram `` fences hold [Mermaid](https://mermaid.js.org) source, rendered as collapsible diagrams), project code, quiz, resources
 - `interview-questions.ts`: the interview bank
 
 Edit, then run `npm run db:seed`. YouTube references are channel-scoped **search** links (e.g. "Dan Vega

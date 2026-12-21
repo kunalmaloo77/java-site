@@ -11,15 +11,26 @@ export const module7: SeedModule = {
   conceptMarkdown: `Launch day: the "Now Showing" page gets **100× more reads** than any booking endpoint. Caching keeps the database alive, and tests let you deploy the seat-locking code at 6pm on a Thursday without worrying.
 
 \`\`\`diagram
-What to cache (and what never to)
-
-  CACHE (Redis, TTL)                      NEVER CACHE (always hit Postgres)
-  ─────────────────                       ──────────────────────────────────
-  movies:now-showing:{city}   10 min      seat status for a hold/booking decision
-  shows:{movieId}:{city}:{date} 5 min     payment/booking state
-  theater:{id}                1 hr        anything behind a conditional update
-
-  Seat map for *display* → very short TTL (2–5 s) or none, with conflicts surfaced as 409 at hold time
+---
+title: What to cache (and what never to)
+---
+flowchart TD
+  q{What is the data used for?}
+  q -->|browsing| yes
+  q -->|booking or payment decision| no
+  q -->|seat map for display| map["TTL of 2–5 s or none<br/>surface conflicts as 409 at hold time"]
+  subgraph yes ["Cache in Redis with a TTL"]
+    direction TB
+    n["movies:now-showing:{city} — 10 min"]
+    s["shows:{movieId}:{city}:{date} — 5 min"]
+    t["theater:{id} — 1 hr"]
+  end
+  subgraph no ["Never cache: always hit Postgres"]
+    direction TB
+    h[seat status for a hold or booking]
+    p[payment and booking state]
+    c[anything behind a conditional update]
+  end
 \`\`\`
 
 ## Redis caching with Spring Cache

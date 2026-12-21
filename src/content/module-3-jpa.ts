@@ -11,22 +11,54 @@ export const module3: SeedModule = {
   conceptMarkdown: `The seat map is the core of the system. The key design decision is separating the **physical seat** (row C, seat 4 of Screen 2, which never changes) from the **seat inventory for a specific show** (C4 at the 9:30pm show is HELD). Most booking bugs come from mixing the two up.
 
 \`\`\`diagram
-Relational model (PostgreSQL)
-
-  theaters (id, name, city)
-     │ 1
-     │        *
-     └──────── screens (id, theater_id FK, name)
-                  │ 1          │ 1
-                  │ *          │ *
-               seats         shows (id, screen_id FK, movie_id FK, starts_at, base_price)
-          (id, screen_id,         │ 1                      ▲ *
-           row_label, number,     │ *                      │ 1
-           category)          show_seats                movies (id, title, language, runtime_min)
-                              (show_id FK, seat_id FK,
-                               status AVAILABLE|HELD|BOOKED,
-                               held_until, booking_id, version)
-                               UNIQUE (show_id, seat_id)
+---
+title: Relational model (PostgreSQL)
+---
+erDiagram
+  theaters ||--o{ screens : has
+  screens ||--o{ seats : has
+  screens ||--o{ shows : hosts
+  movies ||--o{ shows : "screened as"
+  shows ||--o{ show_seats : has
+  seats ||--o{ show_seats : "sold as"
+  theaters {
+    id id PK
+    text name
+    text city
+  }
+  screens {
+    id id PK
+    id theater_id FK
+    text name
+  }
+  seats {
+    id id PK
+    id screen_id FK
+    text row_label
+    int number
+    text category
+  }
+  movies {
+    id id PK
+    text title
+    text language
+    int runtime_min
+  }
+  shows {
+    id id PK
+    id screen_id FK
+    id movie_id FK
+    timestamptz starts_at
+    numeric base_price
+  }
+  show_seats {
+    id show_id FK, UK "unique with seat_id"
+    id seat_id FK, UK
+    text status "AVAILABLE, HELD or BOOKED"
+    timestamptz held_until
+    id booking_id
+    int version
+  }
 \`\`\`
 
 ## Entity relationships
@@ -58,15 +90,21 @@ The "shows in Mumbai this weekend" listing can have thousands of rows. \`Pageabl
 ## The N+1 query problem
 
 \`\`\`diagram
-N+1 in the "now showing" page
-
-  SELECT * FROM shows WHERE ... LIMIT 50;         -- 1 query
-  SELECT * FROM movies WHERE id = 11;             -- +1 for show #1's movie
-  SELECT * FROM movies WHERE id = 12;             -- +1 for show #2's movie
-  ... 50 more round-trips ...
-
-  Fix: fetch the association in the same query
-  SELECT s.*, m.* FROM shows s JOIN movies m ON m.id = s.movie_id WHERE ... ;   -- 1 query
+---
+title: N+1 in the now-showing page
+---
+sequenceDiagram
+  participant A as Application
+  participant DB as PostgreSQL
+  A->>DB: SELECT * FROM shows ... LIMIT 50
+  DB-->>A: 50 shows (1 query)
+  loop once per show (N more queries)
+    A->>DB: SELECT * FROM movies WHERE id = ?
+    DB-->>A: 1 movie
+  end
+  Note over A,DB: Fix: fetch the association in the same query
+  A->>DB: SELECT s.*, m.* FROM shows s JOIN movies m ON m.id = s.movie_id
+  DB-->>A: shows with movies (1 query)
 \`\`\`
 
 A lazy association is loaded the first time you touch it, *once per parent row*. Fixes:

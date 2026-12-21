@@ -4,15 +4,17 @@ import { Diagram } from "@/components/diagram";
 import { ModuleGrid } from "@/components/module-grid";
 import { StatsWidget } from "@/components/stats-widget";
 
-const ARCHITECTURE = `CineBook: the Movie Ticket Booking System you build across all 7 modules
-  Browser ─► Spring Security (JWT) ─► Controllers ─► Services (@Transactional) ─► Spring Data JPA ─► PostgreSQL
-                                          │                 │                         ▲
-                                          │                 ├─► Redis: seat holds (SET NX PX) + @Cacheable schedules
-                                          │                 └─► Events ─► @Async email/QR · Outbox ─► Kafka
-                                          ▼
-                       Payment gateway ──webhook──► idempotent PaymentWebhookService
-
-  Module map:  1 Java 25 domain · 2 REST layers · 3 JPA schema · 4 seat locking · 5 security · 6 async · 7 cache/tests/ops`;
+const ARCHITECTURE = `---
+title: CineBook: the Movie Ticket Booking System you build across all 7 modules
+---
+flowchart TD
+  browser([Browser]) --> sec["Spring Security<br/>JWT"] --> ctrl[Controllers] --> svc["Services<br/>@Transactional"] --> jpa[Spring Data JPA] --> db[(PostgreSQL)]
+  svc --> redis[("Redis<br/>seat holds, cached schedules")]
+  svc --> events[Events]
+  events --> async["@Async email / QR"]
+  events --> outbox[Outbox] --> kafka[[Kafka]]
+  ctrl --> gw[Payment gateway]
+  gw -->|webhook| hook[Idempotent PaymentWebhookService]`;
 
 export default function Home() {
   return (
@@ -42,7 +44,11 @@ export default function Home() {
 
       <StatsWidget />
 
-      <Diagram source={ARCHITECTURE} defaultOpen={false} />
+      <Diagram
+        source={ARCHITECTURE}
+        caption="Module map: 1 Java 25 domain · 2 REST layers · 3 JPA schema · 4 seat locking · 5 security · 6 async · 7 cache/tests/ops"
+        defaultOpen={false}
+      />
 
       <section aria-labelledby="modules-heading">
         <h2 id="modules-heading" className="mb-3 text-lg font-semibold text-white">Curriculum</h2>

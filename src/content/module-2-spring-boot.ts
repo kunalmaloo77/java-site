@@ -11,22 +11,18 @@ export const module2: SeedModule = {
   conceptMarkdown: `Spring Boot 4 (on Spring Framework 7, Jakarta EE 11 and Jackson 3) is still the same idea underneath: an **IoC container** creates your objects (beans), wires their dependencies, and wraps them in proxies that add transactions, security and caching.
 
 \`\`\`diagram
-Request flow for POST /api/shows/{showId}/bookings
-
-  HTTP ─► DispatcherServlet ─► BookingController      (validates DTO, maps HTTP <-> domain)
-                                     │
-                                     ▼
-                               BookingService          (@Transactional business rules)
-                                     │
-                         ┌───────────┴───────────┐
-                         ▼                       ▼
-                 SeatRepository          PaymentClient
-                 (Spring Data JPA)       (outbound HTTP)
-                         │
-                         ▼
-                     PostgreSQL
-
-  Exceptions anywhere ─► @RestControllerAdvice ─► ProblemDetail JSON (RFC 9457)
+---
+title: Request flow for POST /api/shows/{showId}/bookings
+---
+flowchart TD
+  http([HTTP request]) --> ds[DispatcherServlet]
+  ds --> ctrl["BookingController<br/>validates DTO, maps HTTP and domain"]
+  ctrl --> svc["BookingService<br/>@Transactional business rules"]
+  svc --> repo["SeatRepository<br/>Spring Data JPA"]
+  svc --> pay["PaymentClient<br/>outbound HTTP"]
+  repo --> db[(PostgreSQL)]
+  err{{Exception anywhere}} -.-> advice["@RestControllerAdvice"]
+  advice -.-> problem["ProblemDetail JSON<br/>RFC 9457"]
 \`\`\`
 
 ## Layered architecture
@@ -46,11 +42,18 @@ When there are two implementations of an interface (\`RazorpayGateway\`, \`Strip
 ## Bean lifecycle & scopes
 
 \`\`\`diagram
-Singleton bean lifecycle
-
-  instantiate (constructor) ─► inject dependencies ─► *Aware callbacks
-        ─► BeanPostProcessor.before ─► @PostConstruct ─► BeanPostProcessor.after (proxies created here)
-        ─► bean in use ... ─► context shutdown ─► @PreDestroy
+---
+title: Singleton bean lifecycle
+---
+flowchart TD
+  a["instantiate (constructor)"] --> b[inject dependencies]
+  b --> c["*Aware callbacks"]
+  c --> d[BeanPostProcessor.before]
+  d --> e["@PostConstruct"]
+  e --> f["BeanPostProcessor.after<br/>proxies created here"]
+  f --> g[bean in use]
+  g --> h[context shutdown]
+  h --> i["@PreDestroy"]
 \`\`\`
 
 Beans are **singletons** by default, so keep them stateless and thread-safe. A \`prototype\` bean injected into a singleton is created **once**, at injection time. Use \`ObjectProvider<T>\` if you need a fresh instance per call. \`@PostConstruct\` is a good place to warm a cache. \`@PreDestroy\` is where you flush buffers.

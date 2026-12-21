@@ -11,16 +11,30 @@ export const module1: SeedModule = {
   conceptMarkdown: `Every later module builds on a small, **immutable domain model**. Java 25 (the current LTS) lets you say a lot with very little code: records for data, sealed hierarchies for closed sets of states, and \`switch\` pattern matching to handle them exhaustively.
 
 \`\`\`diagram
-Domain model used throughout the course
-
-  Movie ──< Show >── Screen >── Theater
-              │         │
-              │         └──< Seat
-              └──< Booking ──1:1── Payment
-                     │
-                     └── PaymentStatus = Pending | Confirmed | Failed   (sealed)
-
-  DTOs crossing the API boundary:  SeatDto, BookingResponse   (records)
+---
+title: Domain model used throughout the course
+---
+classDiagram
+  direction TB
+  Theater "1" --> "*" Screen
+  Screen "1" --> "*" Seat
+  Screen "1" --> "*" Show
+  Movie "1" --> "*" Show
+  Show "1" --> "*" Booking
+  Booking "1" --> "1" Payment
+  Payment --> PaymentStatus
+  class PaymentStatus {
+    <<sealed>>
+  }
+  PaymentStatus <|.. Pending
+  PaymentStatus <|.. Confirmed
+  PaymentStatus <|.. Failed
+  class SeatDto {
+    <<record DTO>>
+  }
+  class BookingResponse {
+    <<record DTO>>
+  }
 \`\`\`
 
 ## Records for immutable DTOs

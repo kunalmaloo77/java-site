@@ -11,18 +11,22 @@ export const module4: SeedModule = {
   conceptMarkdown: `This is the module interviewers dig into most. The requirement sounds simple: **a seat for a show can be sold at most once**. It has to hold up when 50,000 people open the same "Avengers, Friday 9pm" page within a minute.
 
 \`\`\`diagram
-The race (no locking, READ COMMITTED)
-
-  T1 (Asha)                               T2 (Ravi)
-  ─────────                               ─────────
-  SELECT status FROM show_seats
-   WHERE id=F7   → AVAILABLE
-                                          SELECT status ... → AVAILABLE
-  UPDATE show_seats SET status='HELD',
-     user=asha WHERE id=F7
-  COMMIT
-                                          UPDATE ... SET status='HELD', user=ravi
-                                          COMMIT     ← lost update: Ravi overwrote Asha
+---
+title: The race (no locking, READ COMMITTED)
+---
+sequenceDiagram
+  participant A as T1 (Asha)
+  participant DB as show_seats
+  participant R as T2 (Ravi)
+  A->>DB: SELECT status WHERE id=F7
+  DB-->>A: AVAILABLE
+  R->>DB: SELECT status WHERE id=F7
+  DB-->>R: AVAILABLE
+  A->>DB: UPDATE SET status='HELD', user=asha
+  A->>DB: COMMIT
+  R->>DB: UPDATE SET status='HELD', user=ravi
+  R->>DB: COMMIT
+  Note over DB,R: Lost update: Ravi overwrote Asha
 \`\`\`
 
 ## The race condition & check-then-act
@@ -64,15 +68,25 @@ If another transaction already bumped the version, 0 rows match and Hibernate th
 Real checkout takes minutes (picking seats, then paying). You can't hold a DB row lock for 10 minutes. Instead you **hold** the seat:
 
 \`\`\`diagram
-Two-phase booking
-
-  1. HOLD     SET hold:show:42:seat:F7 <holdToken> NX PX 600000     (atomic, 10-min TTL)
-              + UPDATE show_seats SET status='HELD', held_until=now()+10m
-                WHERE id=F7 AND status='AVAILABLE'        ← DB stays the source of truth
-  2. PAY      user pays via gateway (no locks held)
-  3. CONFIRM  webhook → UPDATE ... SET status='BOOKED' WHERE id=F7 AND status='HELD'
-                AND hold_token=:token  → insert booking (UNIQUE show_id+seat_id)
-  4. EXPIRE   Redis key expires; sweeper releases DB rows whose held_until < now()
+---
+title: Two-phase booking
+---
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Booking service
+  participant K as Redis
+  participant DB as PostgreSQL
+  participant G as Payment gateway
+  U->>A: hold seat F7
+  A->>K: SET hold:show:42:seat:F7 token NX PX 600000
+  A->>DB: UPDATE show_seats to HELD WHERE status='AVAILABLE'
+  Note over K,DB: 10-minute hold. The database stays the source of truth
+  U->>G: pay (no locks held)
+  G->>A: webhook
+  A->>DB: UPDATE to BOOKED WHERE status='HELD' AND hold_token matches
+  A->>DB: INSERT booking (UNIQUE show_id + seat_id)
+  Note over K,DB: If unpaid: the Redis key expires and a sweeper releases rows past held_until
 \`\`\`
 
 - \`SET key value NX PX ttl\` is **one atomic command**. \`SETNX\` followed by \`EXPIRE\` is not: a crash between the two leaves a lock that never expires.
