@@ -54,7 +54,7 @@ function PrimaryNav({ pathname }: { pathname: string | null }) {
               : "text-zinc-400 hover:bg-white/5 hover:text-white"
         }`}
       >
-        <Icon aria-hidden className="size-4" />
+        <Icon aria-hidden className="size-4 max-[359px]:hidden" />
         <span className="sm:hidden">{short}</span>
         <span className="hidden sm:inline">{label}</span>
       </Link>

@@ -46,14 +46,14 @@ export function LessonNav({ sections, done }: Props) {
   return (
     <nav
       aria-label="Lesson sections"
-      className="sticky top-14 z-20 -mx-4 min-w-0 self-start border-b border-line bg-surface/95 px-4 sm:-mx-6 sm:px-6 xl:top-20 xl:mx-0 xl:border-0 xl:bg-transparent xl:px-0"
+      className="sticky top-14 z-20 -mx-4 min-w-0 self-start border-b border-line bg-surface px-4 sm:-mx-6 sm:px-6 xl:top-20 xl:mx-0 xl:border-0 xl:bg-transparent xl:px-0"
     >
       <ol ref={listRef} className="flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none] xl:flex-col xl:gap-0.5 xl:py-0">
         {sections.map((s, i) => {
           const current = s.id === active;
           const isDone = done.has(s.id);
           return (
-            <li key={s.id} className="shrink-0">
+            <li key={s.id} className="relative shrink-0">
               <a
                 href={`#${sectionAnchor(s.id)}`}
                 aria-current={current ? "true" : undefined}
