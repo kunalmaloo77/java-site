@@ -27,6 +27,7 @@ export function seedRows() {
     conceptMarkdown: m.conceptMarkdown,
     javaCodeSnippet: m.javaCodeSnippet,
     fileName: m.fileName,
+    lesson: m.lesson,
   }));
 
   const quiz: QuizQuestion[] = seedModules.flatMap((m) =>

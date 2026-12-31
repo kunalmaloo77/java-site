@@ -29,8 +29,8 @@ export default function Home() {
           Every module uses the same project: <code className="font-mono text-amber-200">Movie</code>,{" "}
           <code className="font-mono text-amber-200">Theater</code>, <code className="font-mono text-amber-200">Show</code>,{" "}
           <code className="font-mono text-amber-200">Seat</code>, <code className="font-mono text-amber-200">Booking</code>,{" "}
-          <code className="font-mono text-amber-200">Payment</code>. Read the concept, copy the project code, test yourself, then
-          practise the questions interviewers actually ask about seat locking, transactions and idempotency.
+          <code className="font-mono text-amber-200">Payment</code>. Start from a real problem, watch the
+          beginner solution fail, learn why, fix it, build a variation yourself, then defend it in interview questions.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           <Link href="/modules/core-java-25" className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-emerald-300 sm:w-auto sm:py-2">

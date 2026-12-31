@@ -40,7 +40,7 @@ export async function getModuleSummaries(): Promise<ModuleSummary[]> {
       orderIndex: m.orderIndex,
       title: m.title,
       summary: m.summary,
-      subtopics: extractSubtopics(m.id, m.conceptMarkdown),
+      subtopics: extractSubtopics(m.id, m.conceptMarkdown, m.lesson),
       quizCount: quiz.filter((q) => q.moduleId === m.id).length,
       interviewCount: interview.filter((q) => q.moduleId === m.id).length,
     }));
@@ -57,7 +57,7 @@ export async function getModuleDetail(slug: string): Promise<ModuleDetail | null
     if (!m) return null;
     return {
       ...m,
-      subtopics: extractSubtopics(m.id, m.conceptMarkdown),
+      subtopics: extractSubtopics(m.id, m.conceptMarkdown, m.lesson),
       quiz: quiz.filter((q) => q.moduleId === m.id),
       resources: resources.filter((r) => r.moduleId === m.id),
       interview: interview.filter((q) => q.moduleId === m.id),
@@ -72,7 +72,7 @@ export async function getModuleDetail(slug: string): Promise<ModuleDetail | null
     db.select().from(schema.curatedResources).where(eq(schema.curatedResources.moduleId, m.id)).orderBy(asc(schema.curatedResources.id)),
     db.select().from(schema.interviewQuestions).where(eq(schema.interviewQuestions.moduleId, m.id)).orderBy(asc(schema.interviewQuestions.id)),
   ]);
-  return { ...m, subtopics: extractSubtopics(m.id, m.conceptMarkdown), quiz, resources, interview };
+  return { ...m, subtopics: extractSubtopics(m.id, m.conceptMarkdown, m.lesson), quiz, resources, interview };
 }
 
 export async function getInterviewQuestions(): Promise<InterviewQuestionWithModule[]> {

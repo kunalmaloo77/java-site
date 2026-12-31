@@ -4,8 +4,9 @@ An interactive learning and interview-prep app that teaches Java 25 and Spring B
 continuous project: a **BookMyShow-style movie ticket booking system** (`Movie`, `Theater`, `Screen`, `Show`,
 `Seat`, `Booking`, `Payment`).
 
-- **7 modules** with a concept walkthrough, copyable project code, collapsible architecture diagrams and trackable sub-topics
-- **35 scenario quiz questions** ("spot the bug", "predict the output") with instant explanations
+- **7 problem-first modules**, each taught in 8 sections: problem statement → naive implementation → failure scenario → internal mechanics → improved implementation → trade-offs → practical exercise → interview questions
+- **Practical exercises** with acceptance criteria, starter code, step-by-step hints and a hidden reference solution
+- **35 scenario quiz questions** ("spot the bug", "predict the output") with instant explanations, used as the warm-up for each exercise
 - **37 curated references** (Spring docs, Baeldung, Vlad Mihalcea, Kleppmann, plus YouTube channel searches)
 - **Interview Prep Hub** with **33 model answers** (elevator pitch, deep dive, code, follow-up trap), filters, search and self-rating
 - **15-minute mock interview**: 5 random questions spread across modules, a countdown and a readiness summary
@@ -124,9 +125,9 @@ Write endpoints require `x-admin-pin` when `ADMIN_PIN` is set.
 
 ## Data model
 
-`src/db/schema.ts` (SQL in `drizzle/0000_init.sql`):
+`src/db/schema.ts` (SQL in `drizzle/`):
 
-- `modules(id, slug, order_index, title, summary, concept_markdown, java_code_snippet, file_name)`
+- `modules(id, slug, order_index, title, summary, concept_markdown, java_code_snippet, file_name, lesson jsonb)`
 - `quiz_questions(id, module_id → modules, question_text, code_snippet, options jsonb, correct_option_index, explanation, is_custom)`
 - `curated_resources(id, module_id → modules, title, url, resource_type YOUTUBE|ARTICLE, source_name, duration_label, topic_focus)`
 - `interview_questions(id, module_id → modules, difficulty EASY|MEDIUM|HARD, category, question, elevator_pitch, deep_explanation, code_snippet, followup_trap, is_custom)`
@@ -147,11 +148,12 @@ can read and change that progress, so choose something hard to guess.
 
 All curriculum content lives in `src/content/` as typed TypeScript:
 
-- `module-1-core-java.ts` … `module-7-production.ts`: concept markdown (`## ` headings become trackable
-  sub-topics, `` ```diagram `` fences hold [Mermaid](https://mermaid.js.org) source, rendered as collapsible diagrams), project code, quiz, resources
+- `module-1-core-java.ts` … `module-7-production.ts`: the `lesson` (problem, naive, failure, improved, tradeoffs, exercise;
+  use `### ` headings there), concept markdown for the Internal mechanics section (`## ` headings become trackable sub-topics, `` ```diagram `` fences hold [Mermaid](https://mermaid.js.org) source, rendered as collapsible diagrams), project code, quiz, resources
 - `interview-questions.ts`: the interview bank
+- Section order, titles and guiding questions live in `src/lib/lesson.ts`. Section ids are part of saved progress, so don't rename them
 
-Edit, then run `npm run db:seed`. YouTube references are channel-scoped **search** links (e.g. "Dan Vega
+Edit, then run `npm run db:seed`. (Upgrading a database from before lessons existed? Run `npm run db:push` first to add the `lesson` column.) YouTube references are channel-scoped **search** links (e.g. "Dan Vega
 Spring Security JWT"), so they never break when a video is re-uploaded. Swap in direct video URLs if you prefer.
 
 ## Project structure

@@ -926,12 +926,12 @@ List<ShowSeat> lockSeatsNoWait(long showId, Collection<Long> ids);`,
     category: "System Design",
     question: "How do you handle idempotency in payment gateway webhooks?",
     elevatorPitch:
-      "Webhooks are delivered at least once, so the handler must be safe to repeat. Verify the HMAC signature first. Then, in one transaction, insert the gateway's event_id into processed_webhooks (which has a unique constraint) and apply the state change as a conditional transition (PENDING to CONFIRMED only). A duplicate hits the constraint, and we return 200 without doing anything. Ack fast and push side effects to after-commit events. On the outbound side, send an idempotency key with every charge request so client retries never charge twice.",
+      "Webhooks are delivered at least once, so the handler must be safe to repeat. Verify the HMAC signature first. Then, in one transaction, insert the gateway's event_id into processed_webhooks (which has a unique constraint) and apply the state change as a conditional transition (PENDING to CONFIRMED only). The insert uses ON CONFLICT DO NOTHING, so a duplicate inserts 0 rows and we return 200 without doing anything. Ack fast and push side effects to after-commit events. On the outbound side, send an idempotency key with every charge request so client retries never charge twice.",
     deepExplanation: `**Why duplicates happen:** the gateway retries on timeouts or non-2xx responses, network blips duplicate deliveries, and the gateway may send both \`payment.authorized\` and \`payment.captured\`. Events can also arrive **out of order**.
 
 **Handler recipe:**
 1. Read the raw body → verify the signature (constant-time compare) → reject if the timestamp is too old (replay protection).
-2. \`INSERT INTO processed_webhooks(event_id)\` → a unique violation means duplicate, return 200.
+2. \`INSERT INTO processed_webhooks(event_id) ... ON CONFLICT DO NOTHING\` → 0 rows inserted means duplicate, return 200. (Catching the unique violation instead leaves the PostgreSQL transaction aborted.)
 3. **Conditional transition:** \`UPDATE bookings SET status='CONFIRMED' WHERE id=? AND status IN ('PENDING')\`. A late "failed" event can't overwrite CONFIRMED, so the state machine guards ordering.
 4. Insert an outbox event in the same transaction → commit → return 200 within the gateway's timeout.
 5. Async: email, QR, analytics.

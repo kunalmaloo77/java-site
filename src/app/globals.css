@@ -164,9 +164,10 @@ dialog::backdrop {
   font-weight: 600;
   color: var(--color-white);
   margin-top: 2rem;
-  scroll-margin-top: 6rem;
+  scroll-margin-top: 7.5rem;
 }
 .prose-dev h3 {
+  scroll-margin-top: 7.5rem;
   font-weight: 600;
   color: var(--color-zinc-100);
   margin-top: 1.4rem;
