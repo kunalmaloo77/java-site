@@ -8,6 +8,183 @@ export const module1: SeedModule = {
   summary:
     "Model the booking domain with records, sealed types and pattern matching, then query shows with streams and Optional, the way the rest of the project is written.",
   fileName: "booking/domain/ShowCatalog.java",
+  lesson: {
+    problem: `CineBook's booking page has to show each customer the state of their payment: waiting, paid, or failed. Support staff, the confirmation email and the refund job all read the same state.
+
+**What the business needs**
+
+- A customer never sees "Paid" unless the gateway confirmed the payment.
+- A failed payment says why it failed and whether the customer can retry.
+- A booking that has been created can't be changed by accident as it passes between layers.
+
+**What makes it hard**
+
+- New payment states will be added later. Every place that handles a state has to be updated, and nobody remembers all of them.
+- Money has to add up exactly.
+
+The question for this module: *how much of this can the compiler guarantee, so that a forgotten case is a build error and not a support ticket?*`,
+    naive: `Most people start with one mutable class, a \`String\` for the status, and an \`if\` chain wherever a label is needed:
+
+\`\`\`java
+public class Booking {
+    public String id;
+    public double total;
+    public List<String> seats;
+    public String status;          // "PENDING", "PAID" or "FAILED"
+    public String failureReason;   // only set when status is "FAILED"
+}
+
+public class BookingView {
+    public String label(Booking b) {
+        if (b.status.equals("PENDING")) return "Awaiting payment";
+        if (b.status.equals("FAILED"))  return "Payment failed: " + b.failureReason;
+        return "Paid";             // the only status left
+    }
+}
+\`\`\`
+
+**Why it looks right:** it's short, it compiles, and it works for all three states that exist today. A happy-path test passes.`,
+    failure: `A second payment gateway goes live. Its adapter reports a declined card with a different word:
+
+\`\`\`java
+booking.status = "DECLINED";       // the first gateway used "FAILED"
+\`\`\`
+
+| Step | What happens |
+|---|---|
+| 1 | The customer's card is declined and the adapter stores \`"DECLINED"\` |
+| 2 | \`label()\` compares it with \`"PENDING"\`, then \`"FAILED"\`. Neither matches |
+| 3 | The method falls through to \`return "Paid"\` |
+| 4 | The customer sees **Paid** and turns up at the cinema without a valid booking |
+
+Nothing crashed and nothing was logged. The compiler had no way to know that \`"DECLINED"\` was a new case.
+
+### Three more bugs in the same class
+
+- **Impossible states are allowed.** Nothing stops \`status = "PAID"\` together with \`failureReason = "Card expired"\`.
+- **Shared mutable data.** Any code holding the \`seats\` list can add to it after the total was calculated.
+- **\`double\` for money.** \`0.1 + 0.2\` is \`0.30000000000000004\`, so totals drift away from what the gateway charged.
+
+**Root cause:** the rules live in developers' heads. The types accept any string, any combination of fields, and any later change.`,
+    improved: `Each part of the failure gets a fix the compiler or the constructor can enforce:
+
+| Failure | Fix |
+|---|---|
+| Unknown status falls through to "Paid" | \`sealed interface PaymentStatus\` with a \`switch\` that has no \`default\` |
+| Paid booking with a failure reason | Each state is its own record and carries only its own data |
+| Seat list changed after creation | \`List.copyOf\` in the record's compact constructor |
+| Totals drift | \`BigDecimal\`, added with \`reduce\` |
+
+A gateway adapter now has to turn its own vocabulary into one of the three types. \`"DECLINED"\` becomes \`new Failed("Card declined", true)\` at the edge of the system, and an unknown word can be rejected right there.
+
+When reading the project code, look at \`isTerminal()\` and \`describe()\`. Neither has a \`default\` branch, and that is deliberate.`,
+    tradeoffs: `| Approach | Choose it when | Avoid it when |
+|---|---|---|
+| **Sealed interface + records** | The set of cases is closed and each case carries different data | Other teams or plugins need to add their own cases |
+| **Enum** | The cases are plain labels with the same data (or none), such as \`Language\` | Each case needs its own fields |
+| **Ordinary interface** | Anyone may add an implementation, such as a new \`PaymentGateway\` | You need the compiler to prove every case is handled |
+| **String or lookup table** | Values are defined by users or change without a deploy | Code makes decisions based on the value |
+
+### Costs to know about
+
+- **Persistence:** JPA doesn't map a sealed hierarchy of records to columns for you. A common choice is an enum column plus a few nullable columns, converted to the sealed type in the domain layer.
+- **JSON:** deserializing into a sealed interface needs a type discriminator, so agree on it with API clients.
+- **Records aren't entities.** They suit DTOs, events and value objects. JPA entities stay as classes.
+- **Streams aren't always clearer.** A plain loop is fine when you need early exits, checked exceptions or several results at once.`,
+    exercise: {
+      brief: `**The task:** theaters can now cancel a show, so CineBook has to refund paid bookings. Add a \`Refunded\` state and let the compiler lead you to every place that needs a decision.
+
+The starter is a single file. Save it as \`Refunds.java\` and run it with \`java Refunds.java\` on JDK 25. No build tool is needed.`,
+      acceptanceCriteria: [
+        `\`Refunded\` carries a refund id, the refunded amount and the time of the refund.`,
+        `You add the new type **first**, compile, and read the errors before changing anything else.`,
+        `No \`switch\` over \`PaymentStatus\` has a \`default\` branch.`,
+        `A refund with an amount of zero or less can't be created.`,
+        `\`netPaid\` returns the total minus the refunded amount, so partial refunds work.`,
+        `All five checks in \`main\` print \`ok\`.`,
+      ],
+      starterCode: `import java.math.BigDecimal;
+import java.time.Instant;
+
+sealed interface PaymentStatus permits Pending, Confirmed, Failed {}
+record Pending(Instant initiatedAt) implements PaymentStatus {}
+record Confirmed(String gatewayTxnId, Instant confirmedAt) implements PaymentStatus {}
+record Failed(String reason, boolean retryable) implements PaymentStatus {}
+// TODO 1: add Refunded(refundId, amount, refundedAt)
+
+String describe(PaymentStatus status) {
+    return switch (status) {
+        case Pending _                -> "Awaiting payment";
+        case Confirmed(var txn, _)    -> "Paid, txn " + txn;
+        case Failed(var reason, _)    -> "Failed: " + reason;
+    };
+}
+
+/** What CineBook has actually kept for a booking. */
+BigDecimal netPaid(PaymentStatus status, BigDecimal total) {
+    return switch (status) {
+        case Pending _, Failed _ -> BigDecimal.ZERO;
+        case Confirmed _         -> total;
+    };
+}
+
+void check(String name, boolean passed) {
+    IO.println((passed ? "ok    " : "FAIL  ") + name);
+}
+
+void main() {
+    var total = new BigDecimal("900.00");
+    check("pending keeps nothing", netPaid(new Pending(Instant.now()), total).signum() == 0);
+    check("confirmed keeps the total", netPaid(new Confirmed("t1", Instant.now()), total).equals(total));
+
+    // TODO 2: uncomment once Refunded exists
+    // var partial = new Refunded("r1", new BigDecimal("300.00"), Instant.now());
+    // check("partial refund", netPaid(partial, total).equals(new BigDecimal("600.00")));
+    // check("description names the refund", describe(partial).contains("r1"));
+    // try {
+    //     new Refunded("r2", BigDecimal.ZERO, Instant.now());
+    //     check("zero refund rejected", false);
+    // } catch (IllegalArgumentException expected) {
+    //     check("zero refund rejected", true);
+    // }
+}`,
+      hints: [
+        `A sealed interface lists its allowed types. A new record has to appear in two places before the file compiles that far: its own declaration and the \`permits\` list.`,
+        `After that, the compiler reports "the switch expression does not cover all possible input values" once per \`switch\`. Those errors are your to-do list. Adding \`default\` would silence them and bring back the original bug.`,
+        `Validate in the compact constructor with \`amount.signum() <= 0\`. In \`netPaid\`, a record pattern gives you the amount directly: \`case Refunded(_, var amount, _) -> ...\`.`,
+      ],
+      solution: `\`\`\`java
+sealed interface PaymentStatus permits Pending, Confirmed, Failed, Refunded {}
+
+record Refunded(String refundId, BigDecimal amount, Instant refundedAt) implements PaymentStatus {
+    Refunded {
+        if (amount.signum() <= 0) throw new IllegalArgumentException("refund must be > 0");
+    }
+}
+
+String describe(PaymentStatus status) {
+    return switch (status) {
+        case Pending _                     -> "Awaiting payment";
+        case Confirmed(var txn, _)         -> "Paid, txn " + txn;
+        case Failed(var reason, _)         -> "Failed: " + reason;
+        case Refunded(var id, var amt, _)  -> "Refunded " + amt + ", ref " + id;
+    };
+}
+
+BigDecimal netPaid(PaymentStatus status, BigDecimal total) {
+    return switch (status) {
+        case Pending _, Failed _      -> BigDecimal.ZERO;
+        case Confirmed _              -> total;
+        case Refunded(_, var amt, _)  -> total.subtract(amt);
+    };
+}
+\`\`\`
+
+**Why it works:** you never had to search the codebase for places that read the status. The compiler listed them.
+
+**Go further:** \`netPaid\` goes negative if the refund is larger than the total. \`Refunded\` can't check that, because it doesn't know the total. Which type should own that rule?`,
+    },
+  },
   conceptMarkdown: `Every later module builds on a small, **immutable domain model**. Java 25 (the current LTS) lets you say a lot with very little code: records for data, sealed hierarchies for closed sets of states, and \`switch\` pattern matching to handle them exhaustively.
 
 \`\`\`diagram

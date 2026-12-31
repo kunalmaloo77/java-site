@@ -1,3 +1,5 @@
+import type { Lesson } from "@/lib/lesson";
+
 export type Difficulty = "EASY" | "MEDIUM" | "HARD";
 
 export const CATEGORIES = [
@@ -33,7 +35,9 @@ export type SeedModule = {
   orderIndex: number;
   title: string;
   summary: string;
-  /** Markdown. Every "## " heading becomes a trackable sub-topic. ```diagram fences hold Mermaid source and render as collapsible diagrams. */
+  /** Problem, naive attempt, failure, improved version, trade-offs and exercise. */
+  lesson: Lesson;
+  /** The "Internal mechanics" section. Markdown. Every "## " heading becomes a trackable sub-topic. ```diagram fences hold Mermaid source and render as collapsible diagrams. */
   conceptMarkdown: string;
   javaCodeSnippet: string;
   fileName: string;

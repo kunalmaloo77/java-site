@@ -90,7 +90,7 @@ export function Tabs({ tabs, label, initial }: { tabs: TabDef[]; label: string; 
       </div>
 
       {/* All panels share one grid cell so hidden="until-found" panels don't add layout gaps. */}
-      <div ref={panelsRef} className="grid">
+      <div ref={panelsRef} className="grid grid-cols-[minmax(0,1fr)]">
         {tabs.map((t) => {
           const isSel = t.id === selected;
           return (

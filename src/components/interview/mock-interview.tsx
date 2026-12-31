@@ -166,7 +166,7 @@ export function MockInterview({ onExit }: { onExit: () => void }) {
         ? { title: "Interview-ready", text: "You explained most answers end to end. Keep these warm with spaced review.", cls: "text-accent" }
         : score >= 50
           ? { title: "Almost there", text: "Good foundations. Tighten the weak areas below and run another mock tomorrow.", cls: "text-amber-300" }
-          : { title: "Needs more practice", text: "Revisit the module concept tabs for these topics, then retry. Each mock gets easier.", cls: "text-red-300" };
+          : { title: "Needs more practice", text: "Revisit the module lessons for these topics, then retry. Each mock gets easier.", cls: "text-red-300" };
 
     const applyToProgress = () => {
       const updates: Record<number, QuestionStatus> = {};

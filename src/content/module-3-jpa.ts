@@ -8,6 +8,177 @@ export const module3: SeedModule = {
   summary:
     "Map Theater, Screen, Show and Seat to PostgreSQL. Write seat-availability queries, paginate show listings, and fix the N+1 problem with @EntityGraph and JOIN FETCH.",
   fileName: "booking/persistence/ShowRepository.java",
+  lesson: {
+    problem: `CineBook needs a database that can answer two questions all day long:
+
+1. *Which seats are free for this show?*
+2. *What's playing in Mumbai this weekend?*
+
+**What the business needs**
+
+- The same physical seat is sold again for every show in that hall.
+- Prices vary by show and seat category.
+- The city listing loads quickly, with the movie, screen and theater names on every row.
+
+**What makes it hard**
+
+- A hall of 250 seats with 5 shows a day creates 1,250 sellable seats per day.
+- The listing pulls from four tables, and JPA makes it easy to trigger queries without noticing.`,
+    naive: `A beginner maps what they can see: a hall has seats, and a seat is free or taken.
+
+\`\`\`java
+@Entity
+public class Seat {
+    @Id @GeneratedValue private Long id;
+    private String label;                  // "C4"
+    private boolean booked;                // free or taken
+
+    @ManyToOne private Screen screen;
+}
+
+@Service
+public class ListingService {
+    public List<ShowCard> showsIn(String city) {
+        return showRepository.findAll().stream()
+            .filter(s -> s.getScreen().getTheater().getCity().equals(city))
+            .map(s -> new ShowCard(s.getMovie().getTitle(),
+                                   s.getScreen().getTheater().getName(),
+                                   s.getStartsAt()))
+            .toList();
+    }
+}
+\`\`\`
+
+**Why it looks right:** the classes match the real world, and with one show and ten rows of test data both features work instantly.`,
+    failure: `### Failure 1: one sale blocks every show
+
+| Time | Event | \`seats\` row for C4 |
+|---|---|---|
+| 10:00 | Asha books C4 for the 6:00pm show | \`booked = true\` |
+| 10:05 | Ravi opens the 9:30pm show | C4 appears **taken** |
+| Next day | Someone resets the flags for the new day | Asha's sale can no longer be seen |
+
+The flag answers "is this seat taken?", but the real question is "is this seat taken **for this show**?" There is nowhere to store that.
+
+### Failure 2: the listing gets slower with every show
+
+\`findAll()\` loads every show in every city and filters in Java. Then each step through an association can start another query:
+
+\`\`\`diagram
+---
+title: N+1 in the now-showing page
+---
+sequenceDiagram
+  participant A as Application
+  participant DB as PostgreSQL
+  A->>DB: SELECT * FROM shows ... LIMIT 50
+  DB-->>A: 50 shows (1 query)
+  loop once per show (N more queries)
+    A->>DB: SELECT * FROM movies WHERE id = ?
+    DB-->>A: 1 movie
+  end
+  Note over A,DB: Fix: fetch the association in the same query
+  A->>DB: SELECT s.*, m.* FROM shows s JOIN movies m ON m.id = s.movie_id
+  DB-->>A: shows with movies (1 query)
+\`\`\`
+
+Fifty shows with fifty different movies cost 51 queries, before counting screens and theaters. At 2 ms each that's over 100 ms spent waiting, and it grows with the data. It never shows up with ten rows on a laptop.
+
+**Root cause:** the model describes the building and not what is being sold, and the code hides how many queries it runs.`,
+    improved: `| Failure | Fix |
+|---|---|
+| One flag for all shows | \`ShowSeat\`: one row per seat **per show**, with its own status and price |
+| The same seat added twice to a show | \`UNIQUE (show_id, seat_id)\` in the database |
+| Loading every city | The city and date filters move into the query |
+| N+1 queries | \`@EntityGraph\` fetches movie, screen and theater together |
+| Loading entities just to show a list | A projection straight into \`SeatDto\` |
+
+\`Seat\` still exists, but it now holds only what never changes: row, number and category. Everything that changes during a sale lives in \`ShowSeat\`, and that is the row module 4 will lock.`,
+    tradeoffs: `| Decision | Choose it when | Choose something else when |
+|---|---|---|
+| **A \`show_seats\` row for every seat** | You need a row to lock and simple queries | Venues are huge and mostly empty. Store only held and sold seats |
+| **\`@EntityGraph\` / \`JOIN FETCH\`** | You need entities plus their to-one associations | You're fetching a collection with pagination. Load ids first |
+| **DTO projection** | The result is read-only: lists, search, reports | You'll modify the result and want dirty checking |
+| **\`default_batch_fetch_size\`** | As a safety net across the whole app | As a replacement for fixing a hot query |
+| **\`Page\` with offset** | Users need page numbers and a total | Deep or endless scrolling. Use keyset pagination |
+| **JPA** | You load objects, apply rules and save them | Reports and bulk work. Use SQL through \`JdbcClient\` or jOOQ |
+
+### Costs to know about
+
+- Creating a show now inserts hundreds of rows. Use JDBC batching or a single \`INSERT ... SELECT\`.
+- Lazy associations need an open session. With \`open-in-view=false\`, a missing fetch fails loudly with \`LazyInitializationException\`. That's better than a slow page nobody notices.`,
+    exercise: {
+      brief: `**The task:** the city listing becomes an endless scroll. Offset pagination gets slower the further people scroll, and it skips or repeats shows when new ones are added. Replace it with **keyset pagination**.
+
+Many shows start at exactly 6:00pm, and that is the part that catches people out.`,
+      acceptanceCriteria: [
+        `Each page runs exactly **one** SQL statement, whatever the page size.`,
+        `Shows that start at the same time are never skipped or repeated across pages.`,
+        `There is no \`count(*)\` query, and the response still says whether another page exists.`,
+        `The first page and later pages use the same repository method.`,
+        `A test proves the query count.`,
+      ],
+      starterCode: `public record ShowCard(long id, String movie, String theater, LocalDateTime startsAt) {}
+public record Cursor(LocalDateTime startsAt, long id) {}
+public record ShowSlice(List<ShowCard> items, Cursor next) {}   // next == null on the last page
+
+public interface ShowRepository extends JpaRepository<Show, Long> {
+    // TODO: one query that takes a cursor position and a Limit
+}
+
+@Service
+class CityListingService {
+    static final int PAGE_SIZE = 20;
+
+    @Transactional(readOnly = true)
+    public ShowSlice list(String city, Cursor after) {   // after == null for the first page
+        // TODO
+        throw new UnsupportedOperationException();
+    }
+}`,
+      hints: [
+        `If you continue from \`startsAt > :last\`, you skip the remaining 6:00pm shows. If you use \`>=\`, you repeat some. The sort needs a unique tie-breaker: \`order by s.startsAt, s.id\`.`,
+        `The condition has to match the sort order: later start time, **or** the same start time and a higher id.`,
+        `To find out whether there is a next page without counting, ask for \`PAGE_SIZE + 1\` rows. If you get the extra one, there is more. Drop it before returning.`,
+      ],
+      solution: `\`\`\`java
+@Query("""
+       select s from Show s
+       join fetch s.movie
+       join fetch s.screen sc
+       join fetch sc.theater t
+       where t.city = :city
+         and (s.startsAt > :startsAt or (s.startsAt = :startsAt and s.id > :id))
+       order by s.startsAt, s.id
+       """)
+List<Show> findAfter(String city, LocalDateTime startsAt, long id, Limit limit);
+
+@Transactional(readOnly = true)
+public ShowSlice list(String city, Cursor after) {
+    Cursor from = after != null ? after : new Cursor(LocalDateTime.now(clock), 0);
+    List<Show> rows = shows.findAfter(city, from.startsAt(), from.id(), Limit.of(PAGE_SIZE + 1));
+
+    boolean hasNext = rows.size() > PAGE_SIZE;
+    List<Show> page = hasNext ? rows.subList(0, PAGE_SIZE) : rows;
+    Cursor next = hasNext ? new Cursor(page.getLast().getStartsAt(), page.getLast().getId()) : null;
+    return new ShowSlice(page.stream().map(this::toCard).toList(), next);
+}
+\`\`\`
+
+\`Limit\` is \`org.springframework.data.domain.Limit\`. Only to-one associations are fetched here, so the row limit runs in SQL and not in memory.
+
+The query-count test needs \`hibernate.generate_statistics=true\`:
+
+\`\`\`java
+Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+stats.clear();
+listing.list("Mumbai", null);
+assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+\`\`\`
+
+**Go further:** which index supports this query? \`starts_at\` is on \`shows\`, but \`city\` is on \`theaters\`. Run \`EXPLAIN ANALYZE\` with realistic data, then decide whether copying the city onto \`shows\` is worth it.`,
+    },
+  },
   conceptMarkdown: `The seat map is the core of the system. The key design decision is separating the **physical seat** (row C, seat 4 of Screen 2, which never changes) from the **seat inventory for a specific show** (C4 at the 9:30pm show is HELD). Most booking bugs come from mixing the two up.
 
 \`\`\`diagram
@@ -88,24 +259,6 @@ Use a **native query** when you need PostgreSQL-specific features, such as \`FOR
 The "shows in Mumbai this weekend" listing can have thousands of rows. \`Pageable\` adds \`LIMIT/OFFSET\` and \`ORDER BY\`. \`Page<T>\` also runs a \`count(*)\` query so it can report the total. \`Slice<T>\` skips the count and just tells you whether there's a next page, which is cheaper for infinite scroll. For very deep pages, switch to **keyset pagination** (\`where starts_at > :lastSeen order by starts_at limit 20\`). Spring Data supports this with \`ScrollPosition\` / \`Window<T>\`.
 
 ## The N+1 query problem
-
-\`\`\`diagram
----
-title: N+1 in the now-showing page
----
-sequenceDiagram
-  participant A as Application
-  participant DB as PostgreSQL
-  A->>DB: SELECT * FROM shows ... LIMIT 50
-  DB-->>A: 50 shows (1 query)
-  loop once per show (N more queries)
-    A->>DB: SELECT * FROM movies WHERE id = ?
-    DB-->>A: 1 movie
-  end
-  Note over A,DB: Fix: fetch the association in the same query
-  A->>DB: SELECT s.*, m.* FROM shows s JOIN movies m ON m.id = s.movie_id
-  DB-->>A: shows with movies (1 query)
-\`\`\`
 
 A lazy association is loaded the first time you touch it, *once per parent row*. Fixes:
 

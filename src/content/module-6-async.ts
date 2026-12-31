@@ -8,6 +8,199 @@ export const module6: SeedModule = {
   summary:
     "Keep checkout fast. Release expired holds on a schedule, process payment webhooks idempotently, and send confirmation emails and QR tickets through events, @Async and Kafka, all without blocking the API.",
   fileName: "booking/events/BookingEventsConfig.java",
+  lesson: {
+    problem: `A payment goes through. CineBook now has to confirm the booking, email a QR ticket, award loyalty points and tell the analytics team.
+
+**What the business needs**
+
+- The booking is confirmed as soon as the payment is.
+- The customer gets their ticket **once**, and only for a booking that really exists.
+- A slow mail server doesn't slow down checkout.
+- Seats from abandoned checkouts go back on sale.
+
+**What makes it hard**
+
+- Payment gateways send the same webhook more than once, and sometimes in the wrong order.
+- The database, the mail server and Kafka can't share one transaction. Any of them can fail while the others succeed.
+- The server can stop between any two lines of code.`,
+    naive: `Do everything in order, in one method:
+
+\`\`\`java
+@Service
+public class PaymentWebhookService {
+
+    @Transactional
+    public void handle(PaymentWebhook hook) {
+        Booking booking = bookings.findById(hook.bookingId()).orElseThrow();
+        booking.setStatus(BookingStatus.CONFIRMED);
+        bookings.save(booking);
+
+        mailer.sendTicket(booking);                          // SMTP call
+        loyaltyClient.addPoints(booking);                    // HTTP call
+        kafka.send("booking-events", booking.getId(), booking);
+    }
+}
+\`\`\`
+
+**Why it looks right:** it reads like the requirements list, and \`@Transactional\` seems to promise that everything succeeds or fails together.`,
+    failure: `\`@Transactional\` covers the database and nothing else:
+
+| What goes wrong | Result |
+|---|---|
+| The commit fails after the email was sent | The customer has a ticket for a booking that doesn't exist |
+| The mail server takes 10 seconds | The transaction, its row locks and a database connection stay open for 10 seconds |
+| The loyalty service is down | The exception rolls back a **paid** booking |
+| The gateway times out and sends the webhook again | A second email and double loyalty points |
+
+The second and fourth rows feed each other: slow mail makes the webhook slow, the gateway gives up waiting and retries, and the retries send even more mail.
+
+\`\`\`diagram
+---
+title: One slow mail server, two tickets
+---
+sequenceDiagram
+  participant G as Payment gateway
+  participant A as Webhook handler
+  participant M as Mail server
+  G->>A: payment.captured evt_9
+  A->>M: send ticket (slow)
+  G--xA: timeout, no 200 received
+  G->>A: payment.captured evt_9 (retry)
+  A->>M: send ticket again
+  Note over G,M: The customer gets two tickets
+\`\`\`
+
+**Root cause:** work that must be **consistent now** is mixed with work that must happen **eventually**, and the handler assumes each message arrives exactly once.`,
+    improved: `Split the work by asking one question: *must this be true the moment we answer the gateway?*
+
+| Failure | Fix |
+|---|---|
+| Ticket for a booking that was rolled back | \`@TransactionalEventListener(phase = AFTER_COMMIT)\` |
+| Slow mail holds locks and connections | \`@Async\`: the webhook returns without waiting |
+| A loyalty or mail failure undoes a paid booking | Side effects run outside the booking transaction |
+| Duplicate webhooks | A \`processed_webhooks\` row per event id, in the same transaction as the booking |
+| Abandoned seats | A scheduled sweeper using \`FOR UPDATE SKIP LOCKED\` |
+
+### A PostgreSQL detail in the duplicate check
+
+It's tempting to insert the event id and catch \`DuplicateKeyException\`. In PostgreSQL, a failed statement **aborts the whole transaction**, so the commit that follows can't succeed even though you caught the exception. The gateway may then see an error and keep retrying. \`INSERT ... ON CONFLICT DO NOTHING\` doesn't fail. It reports 0 rows, and the handler returns normally.
+
+### The gap that's left
+
+If the server stops right after the commit, the in-memory event is lost: the booking is safe, but there's no email and no Kafka message. Closing that gap is your exercise.`,
+    tradeoffs: `| Approach | Choose it when | Avoid it when |
+|---|---|---|
+| **Call it directly** | The caller needs the result, or the step must succeed too | It's slow or optional |
+| **After-commit event + \`@Async\`** | Losing one occasionally is acceptable, and it's all in one app | The message must never be lost |
+| **Transactional outbox** | The message must be sent eventually, even after a crash | A simple app where a missed email can be resent by hand |
+| **Kafka** | Several services need the event, or you need to replay history | One consumer and low volume |
+| **RabbitMQ / SQS** | Work queues with retries and per-message routing | You need to replay old events |
+| **ShedLock** | A job should run on one instance at a time | The work can be shared. Use \`SKIP LOCKED\` |
+
+### Costs to know about
+
+- **"Exactly once" isn't on offer end to end.** You get at-least-once delivery plus consumers that ignore duplicates.
+- **Things are briefly out of step.** The customer may see "Confirmed" a few seconds before the email arrives. Say so in the UI.
+- **Failures become quiet.** Background work needs its own metrics, alerts and a place for messages that keep failing.`,
+    exercise: {
+      brief: `**The task:** build a **transactional outbox**, so a \`BookingConfirmed\` event reaches Kafka even if the server stops right after the commit.
+
+There are two halves: write the event in the same transaction as the booking, then have a relay publish whatever is waiting.`,
+      acceptanceCriteria: [
+        `If the booking rolls back, no event is ever published.`,
+        `If the server stops after the commit, the event is published once it's running again.`,
+        `If Kafka is down, events wait and nothing is marked as published.`,
+        `Two relay instances don't pick up the same rows at the same time.`,
+        `The message key is the booking id, and every message carries an id that consumers can use to spot duplicates.`,
+        `You can explain which step makes this at-least-once and not exactly-once.`,
+      ],
+      starterCode: `// V7__outbox.sql
+// create table outbox (
+//   id           bigint generated always as identity primary key,
+//   booking_id   text not null,
+//   type         text not null,
+//   payload      text not null,
+//   created_at   timestamptz not null default now(),
+//   published_at timestamptz
+// );
+// create index outbox_waiting on outbox (id) where published_at is null;
+
+record OutboxRow(long id, String bookingId, String type, String payload) {}
+
+@Component
+class Outbox {
+    /** Must run inside the caller's transaction. */
+    public void add(String bookingId, String type, Object event) {
+        // TODO: serialize and insert
+    }
+}
+
+@Component
+class OutboxRelay {
+    @Scheduled(fixedDelayString = "PT1S")
+    public void publishWaiting() {
+        // TODO: claim a batch, send it, mark it as published
+    }
+}`,
+      hints: [
+        `For the writing half, \`@Transactional(propagation = Propagation.MANDATORY)\` throws if there is no transaction. That catches the mistake of writing the event on its own.`,
+        `The relay's query is close to the seat sweeper's: \`where published_at is null order by id limit 100 for update skip locked\`. The row locks last until the relay's transaction ends.`,
+        `\`kafka.send(...)\` returns a \`CompletableFuture\`. Returning from \`send\` doesn't mean the broker has the message. Wait for the result, with a timeout, **before** you set \`published_at\`.`,
+      ],
+      solution: `\`\`\`java
+@Component
+class Outbox {
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+    Outbox(JdbcClient jdbc, JsonMapper json) { this.jdbc = jdbc; this.json = json; }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(String bookingId, String type, Object event) {
+        jdbc.sql("insert into outbox(booking_id, type, payload) values (:bookingId, :type, :payload)")
+            .param("bookingId", bookingId)
+            .param("type", type)
+            .param("payload", json.writeValueAsString(event))
+            .update();
+    }
+}
+
+@Component
+class OutboxRelay {
+    private final JdbcClient jdbc;
+    private final KafkaTemplate<String, String> kafka;
+    OutboxRelay(JdbcClient jdbc, KafkaTemplate<String, String> kafka) { this.jdbc = jdbc; this.kafka = kafka; }
+
+    @Scheduled(fixedDelayString = "PT1S")
+    @Transactional(rollbackFor = Exception.class)
+    public void publishWaiting() throws Exception {
+        List<OutboxRow> rows = jdbc.sql("""
+                select id, booking_id, type, payload from outbox
+                where published_at is null
+                order by id limit 100
+                for update skip locked
+                """).query(OutboxRow.class).list();
+
+        for (OutboxRow row : rows) {
+            var message = new ProducerRecord<>("booking-events", row.bookingId(), row.payload());
+            message.headers().add("event-id", Long.toString(row.id()).getBytes(UTF_8));
+            message.headers().add("event-type", row.type().getBytes(UTF_8));
+            kafka.send(message).get(5, TimeUnit.SECONDS);          // wait for the broker
+            jdbc.sql("update outbox set published_at = now() where id = :id")
+                .param("id", row.id()).update();
+        }
+    }
+}
+\`\`\`
+
+In \`PaymentWebhookService\`, call \`outbox.add(...)\` next to \`bookings.confirm(...)\`, and remove the direct \`kafka.send\` from the listener.
+
+**Why it's at-least-once:** if the server stops after Kafka accepts a message but before the relay commits, \`published_at\` is still empty and the message is sent again. Consumers use \`event-id\` to ignore the repeat.
+
+**Know the limits:** this keeps a transaction open while talking to Kafka. That's acceptable here because the locked rows belong only to the relay. Also, with several relays, two events for the **same booking** can be claimed by different instances and arrive out of order. If order matters, run a single relay (ShedLock) or use Debezium.
+
+**Go further:** what removes old rows from \`outbox\`, and which metric would tell you the relay has stopped?`,
+    },
+  },
   conceptMarkdown: `The booking request should do **only what must be consistent right now**: flip seats to BOOKED and record the booking. Everything else (email, QR ticket, loyalty points, analytics) can happen a moment later, in the background, with retries.
 
 \`\`\`diagram
@@ -52,7 +245,7 @@ Seat holds expire after 10 minutes (module 4). A \`@Scheduled\` sweeper flips \`
 Payment gateways deliver webhooks **at least once**. You'll see duplicates, retries and out-of-order events. Make the handler idempotent:
 
 1. Verify the signature (HMAC) **before** you parse the body.
-2. Insert the gateway's \`event_id\` into \`processed_webhooks\`, which has a **unique constraint**. If it's a duplicate, return \`200\` and do nothing.
+2. Insert the gateway's \`event_id\` into \`processed_webhooks\`, which has a **unique constraint**, using \`ON CONFLICT DO NOTHING\`. If 0 rows were inserted it's a duplicate, so return \`200\` and do nothing.
 3. Make state transitions conditional: \`UPDATE bookings SET status='CONFIRMED' WHERE id=? AND status='PENDING'\`.
 4. Reply \`2xx\` quickly. Do the heavy work asynchronously.
 
@@ -63,7 +256,6 @@ Use a broker when other *services* need the event, or when it has to survive res
   javaCodeSnippet: `package com.cinebook.booking.events;
 
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.*;
@@ -94,13 +286,11 @@ class PaymentWebhookService {
     /** Idempotent: safe to receive the same webhook any number of times. */
     @Transactional
     public void handle(PaymentWebhook hook) {                 // signature already verified
-        try {
-            jdbc.sql("insert into processed_webhooks(event_id, received_at) values (:id, now())")
-                .param("id", hook.eventId())
-                .update();                                     // UNIQUE(event_id)
-        } catch (DuplicateKeyException duplicate) {
-            return;                                            // already processed: ack and do nothing
-        }
+        int inserted = jdbc.sql("""
+                insert into processed_webhooks(event_id, received_at) values (:id, now())
+                on conflict (event_id) do nothing
+                """).param("id", hook.eventId()).update();
+        if (inserted == 0) return;                             // duplicate: ack and do nothing
 
         switch (hook.status()) {
             case "captured" -> {
@@ -208,7 +398,7 @@ class AsyncConfig implements AsyncConfigurer {
       options: [
         "Check `if (booking.getStatus() == CONFIRMED) return;` before processing",
         "Use synchronized on the webhook handler method",
-        "Insert evt_9 into a table with a UNIQUE constraint in the same transaction as the state change, and treat a duplicate-key error as 'already processed'",
+        "Insert evt_9 into a table with a UNIQUE constraint in the same transaction as the state change, using ON CONFLICT DO NOTHING, and stop if no row was inserted",
         "Add a Thread.sleep so retries arrive after the first one finishes",
       ],
       correctOptionIndex: 2,

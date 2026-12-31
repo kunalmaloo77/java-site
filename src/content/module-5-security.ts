@@ -8,6 +8,169 @@ export const module5: SeedModule = {
   summary:
     "Secure the API with stateless JWT authentication and BCrypt password hashing. RBAC separates ROLE_USER (browse, hold and book seats) from ROLE_THEATER_ADMIN (add movies, schedule shows), with ownership checks on top.",
   fileName: "booking/security/SecurityConfig.java",
+  lesson: {
+    problem: `CineBook now has two kinds of users. Customers book seats. Theater managers add movies, schedule shows and see revenue, and they work for **competing companies** on the same platform.
+
+**What the business needs**
+
+- Anyone can browse. Only signed-in users can book.
+- A manager controls their own theaters and no others.
+- A leaked database must not reveal anyone's password.
+- The API runs on several servers, and any of them can handle any request.
+
+**What makes it hard**
+
+- "Is this person a manager?" and "Does this manager run **this** theater?" are different questions.
+- Everything in a request can be edited by the person sending it: the path, the body and the ids.`,
+    naive: `Sign users in, give them a role, and protect the admin URLs:
+
+\`\`\`java
+@Bean
+SecurityFilterChain api(HttpSecurity http) throws Exception {
+    return http
+        .authorizeHttpRequests(auth -> auth
+            .requestMatchers("/api/admin/**").hasRole("THEATER_ADMIN")
+            .anyRequest().permitAll())
+        .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+        .build();
+}
+
+@RestController
+@RequestMapping("/api/admin/shows")
+class ShowAdminController {
+
+    @PostMapping
+    ShowDto schedule(@RequestBody ScheduleShowRequest req) {
+        return scheduling.schedule(req.theaterId(), req);   // theaterId comes from the client
+    }
+}
+\`\`\`
+
+**Why it looks right:** the rule is easy to read, customers are kept out of \`/api/admin\`, and the admin page only lists the manager's own theaters, so nobody ever clicks the wrong one.`,
+    failure: `Meera manages theater 7. Theater 9 belongs to a competitor. She opens the browser's developer tools and resends a request with one number changed:
+
+\`\`\`text
+POST /api/admin/shows
+Authorization: Bearer <Meera's own valid token>
+{ "theaterId": 9, "movieId": 12, "startsAt": "2026-06-05T21:00" }
+
+200 OK
+\`\`\`
+
+| Check | Result |
+|---|---|
+| Is the token genuine? | Yes |
+| Does she have \`THEATER_ADMIN\`? | Yes |
+| Does she manage theater 9? | **Nobody asked** |
+
+This is **broken object level authorization**, also called IDOR. It is number one on the OWASP API Security Top 10. The logs show an ordinary request from a valid user.
+
+### Two more problems in the same setup
+
+- **It's open by default.** \`anyRequest().permitAll()\` makes every new endpoint public until someone remembers to protect it.
+- **The role mapping is missing.** By default, Spring reads the \`scope\` claim and creates \`SCOPE_...\` authorities. With a custom \`roles\` claim, \`hasRole\` never matches, so real managers get \`403\`. Under pressure, someone "fixes" that by loosening the rule.
+
+**Root cause:** hiding a button is not access control. The server checked **who** the caller is and **what kind** of user they are, but not whether they may touch **this object**.`,
+    improved: `Every request passes three separate checks:
+
+| Question | Where it's answered |
+|---|---|
+| Is this token genuine and still valid? | The resource server filter: signature and expiry |
+| May this kind of user call this URL? | \`authorizeHttpRequests\`, ending in \`anyRequest().authenticated()\` |
+| May this user touch **this** theater? | \`@PreAuthorize\` with \`@theaterAccess.canManage(...)\` |
+
+Other changes to look for in the project code:
+
+- \`theaterId\` moved into the path, so the check and the action use the same value.
+- The user's id comes from the token's \`sub\` claim, never from the request.
+- \`JwtAuthenticationConverter\` maps \`roles\` to \`ROLE_...\` authorities.
+- \`@EnableMethodSecurity\` is on. Without it, the ownership check is silently ignored.
+- Passwords go through a delegating encoder that uses BCrypt.`,
+    tradeoffs: `| Approach | Choose it when | Avoid it when |
+|---|---|---|
+| **Stateless JWT** | Several services or mobile clients verify requests on their own | You must be able to log someone out instantly |
+| **Server-side session** | One web app in a browser. Simple, and easy to revoke | Many independent services would need the session store |
+| **External provider** (Keycloak, Auth0) | You need social login, MFA or single sign-on | A small internal tool where another dependency costs more than it saves |
+| **\`@PreAuthorize\` ownership check** | A clear yes or no about one object | Filtering lists. Put the owner in the query |
+| **Owner in the query** | Lists, and any read where "not yours" should look like "not found" | The rule involves more than the owner |
+
+### Costs to know about
+
+- **A JWT can't be recalled.** If a manager is fired, their token works until it expires. Short lifetimes limit the damage, and a denylist closes the gap but brings back shared state.
+- **BCrypt is slow on purpose**, so a flood of logins uses a lot of CPU. Rate-limit the login endpoint.
+- **Ownership checks cost a query.** That's usually fine. If you cache them, remember to evict when access is removed.`,
+    exercise: {
+      brief: `**The task:** customers open a booking with \`GET /api/bookings/{bookingId}\`. Booking ids are easy to guess, and the endpoint returns any booking to any signed-in user, including the email address on it. Fix it.`,
+      acceptanceCriteria: [
+        `The owner gets \`200\` with their booking.`,
+        `Another signed-in user gets \`404\`, exactly as if the booking didn't exist.`,
+        `A request without a token gets \`401\`.`,
+        `The user id comes from the token, never from the path, query string or body.`,
+        `There are tests for all three cases, and the test for the second one fails against the starter code.`,
+      ],
+      starterCode: `@RestController
+@RequestMapping("/api/bookings")
+class BookingQueryController {
+    private final BookingRepository bookings;
+    BookingQueryController(BookingRepository bookings) { this.bookings = bookings; }
+
+    @GetMapping("/{bookingId}")
+    BookingDetails get(@PathVariable String bookingId) {
+        return bookings.findById(bookingId)                // any user, any booking
+            .map(BookingDetails::from)
+            .orElseThrow(() -> new BookingNotFoundException(bookingId));
+    }
+}
+
+public interface BookingRepository extends JpaRepository<Booking, String> {
+    // TODO
+}
+
+// Booking has a userId field that holds the JWT "sub" of whoever booked.
+// BookingNotFoundException is already mapped to 404.`,
+      hints: [
+        `Write the failing test first. With \`spring-security-test\`, \`.with(jwt().jwt(j -> j.subject("user-2")))\` signs a request in as any user you like.`,
+        `A \`403\` tells an attacker that the booking exists. If the owner is part of the query, "not yours" and "doesn't exist" are the same empty result.`,
+        `Spring can pass you the verified token: \`@AuthenticationPrincipal Jwt jwt\`. The user id is \`jwt.getSubject()\`.`,
+      ],
+      solution: `\`\`\`java
+public interface BookingRepository extends JpaRepository<Booking, String> {
+    Optional<Booking> findByIdAndUserId(String id, String userId);
+}
+
+@GetMapping("/{bookingId}")
+BookingDetails get(@PathVariable String bookingId, @AuthenticationPrincipal Jwt jwt) {
+    return bookings.findByIdAndUserId(bookingId, jwt.getSubject())
+        .map(BookingDetails::from)
+        .orElseThrow(() -> new BookingNotFoundException(bookingId));
+}
+\`\`\`
+
+\`\`\`java
+private static RequestPostProcessor user(String id) {
+    return jwt().jwt(j -> j.subject(id)).authorities(new SimpleGrantedAuthority("ROLE_USER"));
+}
+
+@Test void ownerSeesBooking() throws Exception {
+    mvc.perform(get("/api/bookings/b-1").with(user("user-1"))).andExpect(status().isOk());
+}
+
+@Test void otherUserGetsNotFound() throws Exception {
+    mvc.perform(get("/api/bookings/b-1").with(user("user-2"))).andExpect(status().isNotFound());
+}
+
+@Test void anonymousIsRejected() throws Exception {
+    mvc.perform(get("/api/bookings/b-1")).andExpect(status().isUnauthorized());
+}
+\`\`\`
+
+These tests need a booking \`b-1\` owned by \`user-1\`, and the real \`SecurityConfig\` has to be loaded.
+
+**Why it works:** the ownership rule is part of the query, so nobody can load the booking first and forget to check it.
+
+**Go further:** random ids such as UUIDs make guessing impractical. Why is that a useful extra and still not a replacement for the check?`,
+    },
+  },
   conceptMarkdown: `Spring Security 7 (which ships with Spring Boot 4) is a **chain of servlet filters** in front of the DispatcherServlet. Each request goes through the filters. One of them authenticates the caller (here, by validating a JWT), and later ones authorize the request against URL rules and method annotations.
 
 \`\`\`diagram

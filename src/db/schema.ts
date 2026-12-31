@@ -10,6 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { Lesson } from "../lib/lesson";
 
 export const resourceTypeEnum = pgEnum("resource_type", ["YOUTUBE", "ARTICLE"]);
 export const difficultyEnum = pgEnum("difficulty", ["EASY", "MEDIUM", "HARD"]);
@@ -25,6 +26,8 @@ export const modules = pgTable(
     conceptMarkdown: text("concept_markdown").notNull(),
     javaCodeSnippet: text("java_code_snippet").notNull(),
     fileName: text("file_name").notNull(),
+    /** Problem-first lesson sections. Null until the row is re-seeded. */
+    lesson: jsonb("lesson").$type<Lesson>(),
   },
   (t) => [uniqueIndex("modules_slug_idx").on(t.slug)],
 );

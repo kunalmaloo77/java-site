@@ -14,7 +14,7 @@ export function Quiz({ questions, moduleId }: { questions: QuizQuestion[]; modul
   const finished = questions.length > 0 && answered.length === questions.length;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
         <Trophy aria-hidden className="size-4 text-java" />
         <span role="status" className="text-zinc-300">
@@ -48,7 +48,7 @@ export function Quiz({ questions, moduleId }: { questions: QuizQuestion[]; modul
             ? "Perfect score. You can explain this module under pressure."
             : correct / questions.length >= 0.6
               ? "Solid. Re-read the explanations for the ones you missed, then retake."
-              : "Worth another pass through the concept tab before retaking."}
+              : "Worth another pass through the lesson before retaking."}
         </p>
       )}
 
@@ -58,10 +58,10 @@ export function Quiz({ questions, moduleId }: { questions: QuizQuestion[]; modul
           const name = `quiz-${q.id}`;
           return (
             <li key={q.id} className="rounded-xl border border-line bg-panel p-3.5 sm:p-5">
-              <fieldset disabled={Boolean(attempt)}>
-                <legend className="mb-3 flex gap-2 text-pretty font-medium leading-snug text-white">
+              <fieldset disabled={Boolean(attempt)} className="min-w-0">
+                <legend className="mb-3 flex w-full gap-2 text-pretty font-medium leading-snug text-white">
                   <span className="font-mono text-zinc-500">{qi + 1}.</span>
-                  <span>{q.questionText}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{q.questionText}</span>
                   {q.isCustom && <span className="ml-auto h-fit rounded-full bg-sky-500/10 px-2 py-0.5 text-xs text-sky-300">Custom</span>}
                 </legend>
                 {q.codeSnippet && <CodeBlock code={q.codeSnippet} className="mb-3" />}
@@ -90,7 +90,7 @@ export function Quiz({ questions, moduleId }: { questions: QuizQuestion[]; modul
                           onChange={() => recordQuiz(q.id, i, isCorrect)}
                           className="mt-0.5 size-4 shrink-0 accent-emerald-400"
                         />
-                        <span className="flex-1">{opt}</span>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{opt}</span>
                         {state === "correct" && <CheckCircle2 aria-label="Correct answer" className="size-4 shrink-0 text-accent" />}
                         {state === "wrong" && <XCircle aria-label="Your answer, incorrect" className="size-4 shrink-0 text-red-400" />}
                       </label>
